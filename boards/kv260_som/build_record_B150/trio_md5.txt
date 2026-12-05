@@ -1,0 +1,4 @@
+dbc608d79a46dd3c7099141eebf19718  dpu.bit
+8d632e7001aae26c9c0ff6921ae510de  dpu.hwh
+ce7c84c999f6330a22d31db7a9295b4f  dpu.xclbin
+6060b99e5a26f22209b5341e69db6000  dpu.xclbin as released (xclbinutil: BUILD_METADATA and SYSTEM_METADATA sections removed; same dpu.bit and dpu.hwh; YOLO26s detections byte-identical on the board)

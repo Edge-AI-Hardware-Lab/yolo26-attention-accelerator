@@ -1,0 +1,3 @@
+x01_n16_h2_uniform_oshm16
+uniform attention, Z = N * 2^EB, OSH -16: output shift clamped at EB + 34
+N=16 NH=2 KMUL=33428 KSH=17 OSH=-16 VSH=0 EB=8 CHK=ee416f59

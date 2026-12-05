@@ -1,0 +1,5 @@
+4 entries: mode case_index arg name
+0 c000 0 t00_n256_h4_gauss
+0 c001 0 t01_n256_h4_gauss_osh0
+0 c002 0 t02_n256_h4_uniform
+0 c003 0 t03_n400_h4_gauss

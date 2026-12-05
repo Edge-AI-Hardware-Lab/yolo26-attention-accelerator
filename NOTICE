@@ -1,0 +1,20 @@
+YOLO26 on the AMD Kria KV260: DPU + INT8 attention engine in the fabric
+Copyright 2026 The yolo26-attention-accelerator authors
+
+This product includes software developed at Khalifa University, licensed under the Apache License,
+Version 2.0 (see LICENSE), except the folder ultralytics_derived/ and the example files that import it or Ultralytics
+(examples/common/python_lib/, examples/python/, examples/07_train_your_own/y26_ds_build.py), which are licensed
+under the GNU Affero General Public License v3.0 (see ultralytics_derived/LICENSE).
+
+Third-party material used or referenced:
+
+- AMD DPU-PYNQ (https://github.com/Xilinx/DPU-PYNQ, branch design_contest_3.5), Apache License 2.0.
+  The KV260 build in boards/kv260_som/ follows its board flow and edits copies of its kv260_som files
+  (gen_platform.tcl, prj_config); the files are fetched from that repository at build time.
+- AMD DPUCZDX8G IP (DPU TRD, Vitis AI 3.0 release) is downloaded at build time under AMD's terms and is
+  not redistributed in source form here. The prebuilt bitstream in the release contains the DPU IP.
+- Ultralytics YOLO (https://github.com/ultralytics/ultralytics), AGPL-3.0. Code that imports, patches
+  or ports it is in ultralytics_derived/. Weights and compiled .xmodel files are derived from
+  Ultralytics YOLO26 / YOLO11 weights and are distributed under AGPL-3.0.
+- AMD Vitis AI 3.5 (quantizer vai_q_pytorch / pytorch_nndct, compiler vai_c_xir, VART, XIR),
+  Apache License 2.0, used as tools and libraries, not redistributed.

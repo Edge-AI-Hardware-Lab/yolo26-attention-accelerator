@@ -1,0 +1,23 @@
+# models.txt -- the models the examples can run on the Kria KV260 (DPU B4096 + attention engine, overlay B150).
+#
+# One line per model:  <name>  <family>  <class-name file>  <compiled DPU graphs, in pipeline order>
+#   - the .xmodel files are looked up in the models folder (MODELS_DIR in kv260_env.sh, default
+#     /home/ubuntu/yolo26_amd/xm); the class-name file is looked up next to this file (one class name per line).
+#   - family y26  = YOLO26 n / s / m: 3 graphs (SegA SegB SegC), 2 attention blocks on the engine
+#     family y26l = YOLO26l:          4 graphs (SegA SegB1 SegB2 SegC), 3 attention blocks on the engine
+#     family y11  = YOLO11:           2 graphs (SegA SegB), 1 attention block on the engine
+#   - to add your own model (see 07_train_your_own), add one line here and pass --model <name>.
+#
+# Board results of these files (COCO val2017, mAP50-95; best end-to-end FPS on the KV260):
+#   yolo26n 34.28 / 71.65 FPS   yolo26s 40.05 / 53.57 FPS   yolo26m 44.62 / 21.96 FPS   yolo26l 48.56 / 11.12 FPS
+#   yolo11s 41.05 / 55.61 FPS   yolo26s-voc: Pascal VOC 2007 test 64.15 / 53.96 FPS
+#   yolo26s-kitti: KITTI val 59.39 / 54.43 FPS
+#
+# name       family  classes     graphs
+yolo26n      y26     coco.names  y26n_lky_qat_i640_cfx_SegA.xmodel y26n_lky_qat_i640_cfx_SegB.xmodel y26n_lky_qat_i640_cfx_SegC.xmodel
+yolo26s      y26     coco.names  y26s_lky_qat_i512_SegA.xmodel y26s_lky_qat_i512_SegB.xmodel y26s_lky_qat_i512_SegC.xmodel
+yolo26m      y26     coco.names  y26m_lky_qat_i512_cfx_SegA.xmodel y26m_lky_qat_i512_cfx_SegB.xmodel y26m_lky_qat_i512_cfx_SegC.xmodel
+yolo26l      y26l    coco.names  y26l_lky_qat_i640_SegA.xmodel y26l_lky_qat_i640_SegB1.xmodel y26l_lky_qat_i640_SegB2_cfx.xmodel y26l_lky_qat_i640_SegC.xmodel
+yolo11s      y11     coco.names  y11s_lky_qat_i512_SegA.xmodel y11s_lky_qat_i512_SegB.xmodel
+yolo26s-voc  y26     voc.names   y26s_voc_lky_e100_i512_qatLfx_SegA.xmodel y26s_voc_lky_e100_i512_qatLfx_SegB.xmodel y26s_voc_lky_e100_i512_qatLfx_SegC.xmodel
+yolo26s-kitti y26     kitti.names y26s_kitti_lky_e100_i512_qatL_SegA.xmodel y26s_kitti_lky_e100_i512_qatL_SegB.xmodel y26s_kitti_lky_e100_i512_qatL_SegC.xmodel

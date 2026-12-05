@@ -1,0 +1,3 @@
+x03_n12_h8_gauss
+8 heads (the maximum), OSH 1, VSH -1
+N=12 NH=8 KMUL=33428 KSH=17 OSH=1 VSH=-1 EB=10 CHK=c01c375c

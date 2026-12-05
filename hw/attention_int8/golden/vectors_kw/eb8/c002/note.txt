@@ -1,0 +1,3 @@
+x02_n8_h1_weight_at_cutoff
+U = (EB+1)*256 exactly for two keys of every query: E = 1, the last non-zero weight
+N=8 NH=1 KMUL=32768 KSH=15 OSH=6 VSH=0 EB=8 CHK=4f03ae51

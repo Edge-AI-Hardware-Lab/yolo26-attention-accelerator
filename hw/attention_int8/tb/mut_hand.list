@@ -1,0 +1,61 @@
+# Targeted hand mutants for tb/mut_hand.sh:  id@@file@@exact text@@replacement
+# An id that starts with EQ_ is an EQUIVALENT mutant that must survive (the reasons
+# follow below); if a bench change kills one, the argument was wrong and must be redone.
+#   EQ_C1: after sweep 0 the snapshot is taken one gap early, but its batch index b - 2 wraps to all
+#          ones, so the lane mask is 0 and nothing is written; only a few clocks are lost.
+#   EQ_C3: Z then sums e(N-1), e(0) .. e(N-2): during the gap the score RAM keeps reading token N-1
+#          with the new maximum, so the value taken one clock early at token 0 is exactly e(N-1).
+# ---- y26_qk_pair: two products per DSP
+Q1_no_borrow_fix@@rtl/y26_qk_pair.v@@assign sg_flat[2*d +: 2]   = {1'b0, p_r[17]};@@assign sg_flat[2*d +: 2]   = {1'b0, 1'b0};
+Q2_qa_zero_ext@@rtl/y26_qk_pair.v@@wire signed [26:0] qa_sh = {qa_d[7], qa_d, 18'd0};@@wire signed [26:0] qa_sh = {1'b0, qa_d, 18'd0};
+Q3_key_dim_order@@rtl/y26_qk_pair.v@@k_r <= kw[8*d +: 8];@@k_r <= kw[8*(KD-1-d) +: 8];
+Q4_lane_b_gets_a@@rtl/y26_qk_pair.v@@sb <= lo_sum;@@sb <= hi_sum;
+Q5_lo_15bit@@rtl/y26_qk_pair.v@@assign lo_flat[16*d +: 16] = p_r[15:0];@@assign lo_flat[16*d +: 16] = {p_r[14], p_r[14:0]};
+# ---- y26_addtree
+A1_first_level_unsigned@@rtl/y26_addtree.v@@wire signed [W-1:0] a0 = din[(2*i)*W +: W];@@wire [W-1:0] a0 = din[(2*i)*W +: W];
+A2_same_operand_twice@@rtl/y26_addtree.v@@r[i] <= g_lv[l-1].r[2*i] + g_lv[l-1].r[2*i+1];@@r[i] <= g_lv[l-1].r[2*i] + g_lv[l-1].r[2*i];
+# ---- y26_expu
+E1_no_u_clamp@@rtl/y26_expu.v@@u_r   <= ovf_w ? 13'h1FFF : sh_w[12:0];@@u_r   <= sh_w[12:0];
+E2_zero_one_octave_early@@rtl/y26_expu.v@@wire        zero_w = (g_r > G_MAX);@@wire        zero_w = (g_r >= G_MAX);
+# ---- y26_macc
+M1_never_cleared@@rtl/y26_macc.v@@wire signed [AW-1:0] old_w = sload_p ? {AW{1'b0}} : p_r;@@wire signed [AW-1:0] old_w = p_r;
+M2_no_clock_enable@@rtl/y26_macc.v@@if (ce_p) p_r <= old_w + m_r;@@p_r <= old_w + m_r;
+M3_e_signed@@rtl/y26_macc.v@@a_r <= {1'b0, e};@@a_r <= {e[EW-1], e};
+# ---- y26_norm
+N1_divide_one_step_short@@rtl/y26_norm.v@@if (it_r == 5'd17) st <= N_WAIT;@@if (it_r == 5'd16) st <= N_WAIT;
+N2_no_shift_clamp@@rtl/y26_norm.v@@wire [5:0]  shc_w  = (shf_w > $signed({2'b00, SH_MAX})) ? SH_MAX : shf_w[5:0];@@wire [5:0]  shc_w  = shf_w[5:0];
+N3_no_output_rounding@@rtl/y26_norm.v@@half_r <= one_w << shm1_w;@@half_r <= {PW{1'b0}};
+N4_no_fifo_room_check@@rtl/y26_norm.v@@localparam [FREE_W-1:0] NEED = HD/16 + 2;@@localparam [FREE_W-1:0] NEED = 1;
+N6_logical_shift@@rtl/y26_norm.v@@s1_r  <= p_r >>> sh_hi;@@s1_r  <= p_r >> sh_hi;
+# ---- y26_attn_core
+EQ_C1_snapshot_one_sweep_early@@rtl/y26_attn_core.v@@wire snap_need = (b >= 2);@@wire snap_need = (b >= 1);
+C2_value_one_token_early@@rtl/y26_attn_core.v@@localparam L_VA   = 7;@@localparam L_VA   = 6;
+EQ_C3_weight_sum_one_token_early@@rtl/y26_attn_core.v@@localparam L_E    = 8;@@localparam L_E    = 7;
+C4_loader_ignores_fifo_room@@rtl/y26_attn_core.v@@wire               ld_ready = (w_free >= 6'd3);@@wire               ld_ready = (w_free >= 6'd1);
+C5_max_not_held@@rtl/y26_attn_core.v@@if (handover) mx2[gp] <= mx[gp];@@mx2[gp] <= mx[gp];
+C8_flush_does_not_wait_for_writes@@rtl/y26_attn_core.v@@S_FLUSH: if (~norm_busy & ~o_push & w_empty & wr_idle) begin@@S_FLUSH: if (~norm_busy & ~o_push) begin
+C12_weight_sum_never_cleared@@rtl/y26_attn_core.v@@if (va[L_E]) z[gp] <= (fa[L_E] ? {ZW{1'b0}} : z[gp]) + e_now[gp];@@if (va[L_E]) z[gp] <= z[gp] + e_now[gp];
+# ---- y26_axi_rd
+R1_rready_ignores_consumer@@rtl/y26_axi_rd.v@@assign m_axi_rready = (outst != 4'd0) & (halt | s_ready);@@assign m_axi_rready = (outst != 4'd0);
+# ---- y26_ram_sdp (the generic harness finds no operator in this file)
+S1_always_write@@rtl/y26_ram_sdp.v@@if (we) mem[wa] <= wd;@@mem[wa] <= wd;
+S2_read_latency_1@@rtl/y26_ram_sdp.v@@rq  <= rd1;@@rq  <= mem[ra];
+# ---- added with bench v3 (speed guard, soft-reset rounds, STATUS)
+C13_one_batch_too_many@@rtl/y26_attn_core.v@@nb        <= (n_r + (Q_PAR - 1)) >> LQ;@@nb        <= (n_r + (Q_PAR + 1)) >> LQ;
+T1_no_halt_in_drain@@rtl/y26_attn_top.v@@halt <= 1'b1;@@halt <= 1'b0;
+T2_reset_when_either_master_idle@@rtl/y26_attn_top.v@@SR_DRAIN: if (rd_idle && wr_idle) begin@@SR_DRAIN: if (rd_idle || wr_idle) begin
+T3_reset_pulse_3_clocks@@rtl/y26_attn_top.v@@if (sr_cnt == 3'd3) begin@@if (sr_cnt == 3'd2) begin
+X1_done_one_clock_late@@rtl/y26_axil_regs.v@@(done_l | done), busy};@@done_l, busy};
+X2_rvalid_one_clock_only@@rtl/y26_axil_regs.v@@end else if (s_axi_rvalid && s_axi_rready) begin@@end else if (s_axi_rvalid || s_axi_rready) begin
+X3_idle_while_busy@@rtl/y26_axil_regs.v@@wire [31:0] status_w = {27'd0, (~busy & ~rip),@@wire [31:0] status_w = {27'd0, (~busy | ~rip),
+X4_reset_value@@rtl/y26_axil_regs.v@@cfg_kmul    <= 16'd0;@@cfg_kmul    <= 16'd1;
+R2_rresp_flag_dead@@rtl/y26_axi_rd.v@@err_resp <= r_hs & (m_axi_rresp != 2'b00);@@err_resp <= 1'b0;
+R3_rlast_flag_dead@@rtl/y26_axi_rd.v@@err_last <= r_hs & (m_axi_rlast != (beat == LASTB));@@err_last <= 1'b0;
+W2_bresp_flag_dead@@rtl/y26_axi_wr.v@@err_resp <= b_hs & (m_axi_bresp != 2'b00);@@err_resp <= 1'b0;
+P1_arcache_wrong@@rtl/y26_attn_top.v@@assign m_axi_arcache = 4'b0011;@@assign m_axi_arcache = 4'b0000;
+# ---- added with bench v4 (configuration checks, open-transaction checks)
+C14_heads_checks_dead@@rtl/y26_attn_core.v@@(cfg_nh == 4'd0) || (cfg_nh > 4'd8) ||@@(cfg_nh == 4'd0) && (cfg_nh > 4'd8) ||
+C15_out_align_checks_weak@@rtl/y26_attn_core.v@@(cfg_o_addr[5:0] != 6'd0) || (cfg_v_addr[5:0] != 6'd0);@@(cfg_o_addr[5:0] != 6'd0) && (cfg_v_addr[5:0] != 6'd0);
+C16_n_max_check_dead@@rtl/y26_attn_core.v@@(cfg_n > N_MAX) ||@@(cfg_n > 2*N_MAX) ||
+W3_idle_ignores_b@@rtl/y26_axi_wr.v@@assign idle          = (st == W_IDLE) & (b_out == 4'd0) & ~m_axi_awvalid;@@assign idle          = (st == W_IDLE) & ~m_axi_awvalid;
+R4_idle_ignores_outstanding@@rtl/y26_axi_rd.v@@assign idle    = ~m_axi_arvalid & (outst == 4'd0);@@assign idle    = ~m_axi_arvalid;

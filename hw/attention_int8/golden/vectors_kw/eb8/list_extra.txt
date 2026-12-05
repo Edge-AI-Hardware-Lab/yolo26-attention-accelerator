@@ -1,0 +1,5 @@
+4 entries: mode case_index arg name
+0 c000 0 x00_n20_h1_uniform_oshm16
+0 c001 0 x01_n16_h2_uniform_oshm16
+0 c002 0 x02_n8_h1_weight_at_cutoff
+0 c003 0 x03_n12_h8_gauss

@@ -1,0 +1,14 @@
+model yolo26s, results /home/ubuntu/yolo26_amd/examples/08_benchmark/results_20261129_1422_yolo26s
+
+Speed, end to end on real images (median of 4 rounds)
+| threads | FPS median | FPS of each round | board W (median) | FPS/W (median) | published FPS (row 197 / row 179) |
+|---|---|---|---|---|---|
+| 1 | 23.82 | 23.79 23.57 23.90 23.85 | 7.05 | 3.38 | 23.80 / 23.76 |
+| 2 | 37.78 | 35.33 37.77 37.85 37.78 | 8.28 | 4.54 | 37.60 / 37.54 |
+| 4 | 50.41 | 49.67 50.50 50.53 50.32 | 9.52 | 5.29 | 50.12 / 49.33 |
+| 6 | 53.37 | 53.38 54.04 53.36 53.31 | 9.77 | 5.48 | 53.72 / 53.57 |
+| 8 | 53.87 | 53.92 53.89 53.85 53.61 | 9.82 | 5.49 | 51.81 / 53.13 |
+
+Accuracy (COCO val2017, pycocotools on the board): RESULT mode=dets mAP50-95=40.05 mAP50=56.68 AP75=43.46 APs=21.47 APm=44.67 APl=56.78 images=5000
+detections md5 cad2a50c04ba8b9136011871e76773d5 = the published run (byte-identical)
+published: mAP50-95 40.05, mAP50 56.68

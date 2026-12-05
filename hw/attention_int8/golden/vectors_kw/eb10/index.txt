@@ -1,0 +1,4 @@
+c000 x00_n20_h1_uniform_oshm16
+c001 x01_n16_h2_uniform_oshm16
+c002 x02_n8_h1_weight_at_cutoff
+c003 x03_n12_h8_gauss

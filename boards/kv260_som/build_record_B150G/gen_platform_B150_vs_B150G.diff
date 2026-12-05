@@ -1,0 +1,139 @@
+119,137c119,134
+< # ============================================================================
+< # inject_y26.tcl -- static injection of the INT8 attention engine into the DPU-PYNQ
+< # KV260 extensible platform (boards/kv260_som/gen_platform.tcl, branch design_contest_3.5).
+< # build.sh pastes this block BEFORE the first base assign_bd_address and replaces
+< # clk_out1 / proc_sys_reset_0 (clk_out5 + proc_sys_reset_4 = 200 MHz, clk_out1 + proc_sys_reset_0 = 150 MHz).
+< # This static-IP flow loads on the board with no APU hang.
+< #
+< # Why a static platform IP and not a v++ RTL kernel:
+< #   - a kernel's control slave is placed by v++ behind M_AXI_HPM0_LPD (0x8xxx_xxxx) and is listed
+< #     as a compute unit in the xclbin, so zocl/XRT would own offset 0x00 as ap_ctrl; our CTRL
+< #     register is not ap_ctrl_hs. A static IP is invisible to XRT and is driven by plain MMIO;
+< #   - the address is fixed by us: 0xB000_0000 in the HPM1_FPD aperture;
+< #   - the engine gets its own PS port (S_AXI_HP2_FPD); the DPU keeps HPC0, HP0, HP1 untouched;
+< #   - this form is proven to load on the KV260.
+< # The DPU plumbing (HPM0_FPD/HPM0_LPD, HPC0, HP0, HP1, the DPU clocks clk_out2/clk_out7, axi_intc)
+< # is not touched. HP2 and HPM1_FPD are removed from PFM.AXI_PORT by build.sh so v++ cannot take them.
+< # Control and data run on ONE clock (the engine clock): no clock converter anywhere.
+< # ============================================================================
+< puts "Y26_INJECT_BEGIN engclk=clk_out1 engrst=proc_sys_reset_0"
+---
+> # inject_y26_B150G.tcl -- B150G = B150 + a clock enable on the engine clock.
+> # Pasted by build_B150G.sh into the stock DPU-PYNQ kv260 gen_platform.tcl exactly like inject_y26.tcl (B150).
+> # Same engine, same PS ports, same addresses as B150. Added:
+> #   y26g_bufgce  util_ds_buf 2.2 in BUFGCE mode on clk_wiz_0/clk_out1 (default CE_TYPE SYNC = glitch-free; read back
+> #                from the routed design). Its output is the engine clock island:
+> #                y26_attn_0, y26_data_rs, y26_data_ic, ps_e S_AXI_HP2_FPD clock, y26_ctrl_ic M00 (engine side), y26g_alive.
+> #                Always on (ungated clk_out): ps_e M_AXI_HPM1_FPD clock, y26_ctrl_ic S00/crossbar/M01, y26g_gpio,
+> #                proc_sys_reset_0 (unchanged). The BD keeps one clock domain (util_ds_buf passes CLK_DOMAIN), so no converter.
+> #   y26g_gpio    axi_gpio at 0xB001_0000 behind y26_ctrl_ic M01 (always clocked):
+> #                ch1 bit 0 = ENG_CLK_OFF (write 1 = engine clock stopped; reset and configuration value 0 = running),
+> #                ch2 [7:0] = bits [23:16] of y26g_alive, a free-running counter on the GATED clock (read-only witness:
+> #                changes while the engine clock runs, frozen while it is stopped).
+> #   y26g_not     util_vector_logic NOT: BUFGCE CE = ~ENG_CLK_OFF (CE register on the BUFGCE input clock: timed path).
+> # Software rule: never access 0xB000_0000 (engine) while ENG_CLK_OFF = 1; such an access never completes.
+> # Status: used for the released B150G build; board gates passed (docs/B150G.md).
+> puts "Y26_INJECT_BEGIN engclk=clk_out1 engrst=proc_sys_reset_0 variant=B150G"
+142c139
+< # --- free PS ports: M_AXI_HPM1_FPD (control), S_AXI_HP2_FPD (data, 128 bit) ---
+---
+> # --- free PS ports: M_AXI_HPM1_FPD (control), S_AXI_HP2_FPD (data, 128 bit) (as B150) ---
+149c146,170
+< # --- the engine (default parameters: Q_PAR 4, N_MAX 512, EB 10, RAM_STYLE block) ---
+---
+> # --- clock enable of the engine island ---
+> create_bd_cell -type ip -vlnv xilinx.com:ip:util_ds_buf:2.2 y26g_bufgce
+> set_property CONFIG.C_BUF_TYPE {BUFGCE} [get_bd_cells y26g_bufgce]
+> connect_bd_net $y26_clk [get_bd_pins y26g_bufgce/BUFGCE_I]
+> set y26_gclk [get_bd_pins y26g_bufgce/BUFGCE_O]
+> 
+> create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:2.0 y26g_gpio
+> set_property -dict [list CONFIG.C_GPIO_WIDTH {1} CONFIG.C_ALL_OUTPUTS {1} CONFIG.C_DOUT_DEFAULT {0x00000000} \
+>   CONFIG.C_IS_DUAL {1} CONFIG.C_GPIO2_WIDTH {8} CONFIG.C_ALL_INPUTS_2 {1}] [get_bd_cells y26g_gpio]
+> connect_bd_net $y26_clk  [get_bd_pins y26g_gpio/s_axi_aclk]
+> connect_bd_net $y26_prst [get_bd_pins y26g_gpio/s_axi_aresetn]
+> create_bd_cell -type ip -vlnv xilinx.com:ip:util_vector_logic:2.0 y26g_not
+> set_property -dict [list CONFIG.C_OPERATION {not} CONFIG.C_SIZE {1}] [get_bd_cells y26g_not]
+> connect_bd_net [get_bd_pins y26g_gpio/gpio_io_o] [get_bd_pins y26g_not/Op1]
+> connect_bd_net [get_bd_pins y26g_not/Res] [get_bd_pins y26g_bufgce/BUFGCE_CE]
+> 
+> create_bd_cell -type ip -vlnv xilinx.com:ip:c_counter_binary:12.0 y26g_alive
+> set_property -dict [list CONFIG.Output_Width {24} CONFIG.CE {false} CONFIG.SCLR {false}] [get_bd_cells y26g_alive]
+> create_bd_cell -type ip -vlnv xilinx.com:ip:xlslice:1.0 y26g_alive_sl
+> set_property -dict [list CONFIG.DIN_WIDTH {24} CONFIG.DIN_FROM {23} CONFIG.DIN_TO {16}] [get_bd_cells y26g_alive_sl]
+> connect_bd_net $y26_gclk [get_bd_pins y26g_alive/CLK]
+> connect_bd_net [get_bd_pins y26g_alive/Q] [get_bd_pins y26g_alive_sl/Din]
+> connect_bd_net [get_bd_pins y26g_alive_sl/Dout] [get_bd_pins y26g_gpio/gpio2_io_i]
+> 
+> # --- the engine (default parameters: Q_PAR 4, N_MAX 512, EB 10, RAM_STYLE block), on the gated clock ---
+154c175
+< connect_bd_net $y26_clk  [get_bd_pins y26_attn_0/aclk]
+---
+> connect_bd_net $y26_gclk [get_bd_pins y26_attn_0/aclk]
+157c178
+< connect_bd_net $y26_clk  [get_bd_pins ps_e/saxihp2_fpd_aclk]
+---
+> connect_bd_net $y26_gclk [get_bd_pins ps_e/saxihp2_fpd_aclk]
+159c180
+< # --- control: PS M_AXI_HPM1_FPD (AXI4, 128 bit) -> interconnect (width + protocol conversion) -> s_axi ---
+---
+> # --- control: PS M_AXI_HPM1_FPD -> interconnect 1x2: M00 engine s_axi (gated side), M01 GPIO (always on) ---
+161,162c182,184
+< set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {1}] [get_bd_cells y26_ctrl_ic]
+< foreach p {ACLK S00_ACLK M00_ACLK} { connect_bd_net $y26_clk [get_bd_pins y26_ctrl_ic/$p] }
+---
+> set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {2}] [get_bd_cells y26_ctrl_ic]
+> foreach p {ACLK S00_ACLK M01_ACLK} { connect_bd_net $y26_clk [get_bd_pins y26_ctrl_ic/$p] }
+> connect_bd_net $y26_gclk [get_bd_pins y26_ctrl_ic/M00_ACLK]
+164c186
+< foreach p {S00_ARESETN M00_ARESETN} { connect_bd_net $y26_prst [get_bd_pins y26_ctrl_ic/$p] }
+---
+> foreach p {S00_ARESETN M00_ARESETN M01_ARESETN} { connect_bd_net $y26_prst [get_bd_pins y26_ctrl_ic/$p] }
+166a189
+> connect_bd_intf_net [get_bd_intf_pins y26_ctrl_ic/M01_AXI] [get_bd_intf_pins y26g_gpio/S_AXI]
+168,170c191
+< # --- data: m_axi -> full register slice -> interconnect -> PS S_AXI_HP2_FPD ---
+< # The slice registers every channel in both directions (no throughput loss): it cuts the two
+< # unregistered paths of SPEC 6.3 (write-FIFO LUTRAM -> WDATA, FIFO level -> RREADY) from the PS pins.
+---
+> # --- data: m_axi -> full register slice -> interconnect -> PS S_AXI_HP2_FPD (as B150), all on the gated clock ---
+172c193
+< connect_bd_net $y26_clk  [get_bd_pins y26_data_rs/aclk]
+---
+> connect_bd_net $y26_gclk [get_bd_pins y26_data_rs/aclk]
+176c197
+< foreach p {ACLK S00_ACLK M00_ACLK} { connect_bd_net $y26_clk [get_bd_pins y26_data_ic/$p] }
+---
+> foreach p {ACLK S00_ACLK M00_ACLK} { connect_bd_net $y26_gclk [get_bd_pins y26_data_ic/$p] }
+181a203,206
+> foreach p [list y26g_bufgce/BUFGCE_O y26g_bufgce/BUFGCE_I] {
+>   catch { puts "Y26G_CLKPIN $p FREQ_HZ=[get_property CONFIG.FREQ_HZ [get_bd_pins $p]] CLK_DOMAIN=[get_property CONFIG.CLK_DOMAIN [get_bd_pins $p]]" }
+> }
+> puts "Y26G_GATE_CONNECTED"
+186,188c211,213
+< # --- addr_y26.tcl -- address map of the attention engine; build.sh pastes it right after the
+< # base assign_bd_address lines of gen_platform.tcl. The engine control slave sits at
+< # 0xB000_0000, inside the HPM1_FPD aperture.
+---
+> # addr_y26_B150G.tcl -- address map of B150G; build_B150G.sh pastes it right after the base assign_bd_address lines.
+> # Lines of addr_y26.tcl (B150) unchanged, plus the clock-enable GPIO at 0xB001_0000 (HPM1_FPD aperture).
+> # Status: used for the released B150G build.
+191,192c216,217
+< # data master: DDR_LOW only (32-bit addresses; buffers must lie below 2 GB), assigned explicitly
+< # like the base script does for its own masters; nothing else is auto-assigned.
+---
+> assign_bd_address -offset 0xB0010000 -range 4K [get_bd_addr_segs y26g_gpio/S_AXI/Reg]
+> # data master: DDR_LOW only (32-bit addresses; buffers must lie below 2 GB), assigned explicitly (as B150)
+204a230,231
+> set y26g_ok [expr {[get_property OFFSET [get_bd_addr_segs -of_objects [get_bd_addr_spaces ps_e/Data] -filter {NAME =~ *y26g_gpio*}]] == 0xB0010000}]
+> if {!$y26g_ok} { error "Y26G_ADDR_FAIL clock-enable GPIO is not at 0xB0010000" }
+205a233,240
+> # after validation: the gated clock must carry the clock domain and frequency of the engine clock (no converter)
+> foreach p [list y26g_bufgce/BUFGCE_I y26g_bufgce/BUFGCE_O y26_attn_0/aclk y26_ctrl_ic/M00_ACLK y26_ctrl_ic/S00_ACLK ps_e/saxihp2_fpd_aclk ps_e/maxihpm1_fpd_aclk] {
+>   catch { puts "Y26G_CLKPIN $p FREQ_HZ=[get_property CONFIG.FREQ_HZ [get_bd_pins $p]] CLK_DOMAIN=[get_property CONFIG.CLK_DOMAIN [get_bd_pins $p]]" }
+> }
+> set y26g_di [get_property CONFIG.CLK_DOMAIN [get_bd_pins y26g_bufgce/BUFGCE_I]]
+> set y26g_do [get_property CONFIG.CLK_DOMAIN [get_bd_pins y26g_bufgce/BUFGCE_O]]
+> if {$y26g_di ne $y26g_do} { error "Y26G_DOMAIN_FAIL gated clock domain $y26g_do differs from $y26g_di" }
+> puts "Y26G_ADDR_DONE"

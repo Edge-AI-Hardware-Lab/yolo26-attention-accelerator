@@ -1,0 +1,97 @@
+# Optional patch, not used for the published results: lets the split model (b) be scored and fine-tuned with the
+# engine's exact integer attention (hw/attention_int8/SPEC.md section 2) instead of the legacy --attn_ebits approximation.
+# Target: train/train_qat.py, md5 20995ebef32c386d1fb8f43ff7dd6205 when the patch was written.
+# Apply from the folder that holds train/:  patch -p1 --dry-run < train_qat_integer_attention.patch
+# The caller still has to fill Student.attn_fix from the fix_points of the quantized graphs (see the comment in the patch).
+# Measured: with float attention in training and the integer engine at inference the
+# mAP50-95 change is +0.03 (n), -0.04 (s), -0.02 (m), so this patch is needed for exact scoring, not for accuracy.
+--- a/train/train_qat.py	2026-11-21 00:51:32
++++ b/train/train_qat.py	2026-11-21 00:51:32
+@@ -535,17 +535,28 @@
+ 
+ 
+ # ---------------------------------------------------------------------------- split variant
+-def attention_core(qkv, nh, kd, hd, scale, ebits=0):
++ATTN_ENGINE_GOLDEN = os.path.join(HERE, "..", "attn_engine", "golden")   # attn_golden.py, y26_attn_torch.py
++
++
++def attention_core(qkv, nh, kd, hd, scale, ebits=0, fix=None):
+     """The part our INT8 engine executes. Same math as ultralytics Attention.forward between
+-    the qkv conv and the '+ pe(v)' add. ebits > 0 models the engine's exp table: weights are
+-    quantized to `ebits` bits relative to the row maximum (straight-through gradient), then
+-    normalised by their integer sum. Returns (o [B, nh*hd, H, W], v map [B, nh*hd, H, W])."""
++    the qkv conv and the '+ pe(v)' add. Returns (o [B, nh*hd, H, W], v map [B, nh*hd, H, W]).
++
++    fix=None, ebits=0   float softmax (training, calibration, FP32 scoring).
++    fix=None, ebits>0   legacy approximation of an exp table (kept for old runs; it is NOT the
++                        engine's math and must not be used for a reported number).
++    fix=(fq, fo, fv)    the engine's EXACT integer math, attn_engine/SPEC.md section 2, through
++                        y26_attn_torch.int_core (proven bit-equal to attn_golden.py).
++                        fq = fix_point of the qkv tensor that the DPU graph writes, fo / fv =
++                        fix_points of the o / v inputs of the next DPU graph; ebits = the engine's
++                        EB (10 in the default build). Forward value = engine output, gradient =
++                        gradient of the float attention (straight-through)."""
+     B, C, H, W = qkv.shape
+     N = H * W
+     t = qkv.reshape(B, nh, 2 * kd + hd, N)
+     q, k, v = t.split([kd, kd, hd], dim=2)
+     s = (q.transpose(-2, -1) @ k) * scale                       # [B, nh, N, N], row = query
+-    if ebits <= 0:
++    if ebits <= 0 or fix is not None:
+         a = s.softmax(dim=-1)
+     else:
+         e = torch.exp(s - s.amax(dim=-1, keepdim=True))
+@@ -553,7 +564,23 @@
+         eq = e + (torch.round(e * lv) / lv - e).detach()
+         a = eq / eq.sum(dim=-1, keepdim=True).clamp_min(1.0 / lv)
+     o = (v @ a.transpose(-2, -1)).reshape(B, nh * hd, H, W)
+-    return o, v.reshape(B, nh * hd, H, W)
++    v = v.reshape(B, nh * hd, H, W)
++    if fix is not None:
++        if ATTN_ENGINE_GOLDEN not in sys.path:
++            sys.path.insert(0, ATTN_ENGINE_GOLDEN)
++        import attn_golden as ag
++        import y26_attn_torch as yt
++        assert kd == yt.KD and hd == yt.HD, "the engine is built for key_dim 32, head_dim 64"
++        fq, fo, fv = (int(f) for f in fix)
++        eb = int(ebits) if ebits > 0 else 10
++        kmul, ksh = ag.kmul_ksh(scale, fq)
++        with torch.no_grad():
++            oi, wi = yt.int_core(yt.quant_t(qkv, fq), nh, kmul, ksh, fo - fq, fv - fq, eb)
++            o_e = (oi.double() * 2.0 ** -fo).to(o.dtype)
++            v_e = (wi.double() * 2.0 ** -fv).to(v.dtype)
++        o = o + (o_e - o).detach()
++        v = v + (v_e - v).detach()
++    return o, v
+ 
+ 
+ class PSATail(nn.Module):
+@@ -743,6 +770,10 @@
+     def __init__(self, net, variant, head_out="split", q=False, attn_ebits=0, head_seg=None):
+         super().__init__()
+         self.variant, self.head_out, self.attn_ebits = variant, head_out, attn_ebits
++        # [(fq, fo, fv), (fq, fo, fv)] for the two attention blocks, or None = float attention.
++        # Fill it AFTER calibration from the fix_points of the quantized graphs: block 1 = SegA
++        # output qkv and SegB inputs o, v; block 2 = SegB output qkv2 and SegC inputs o, v.
++        self.attn_fix = None
+         self.head_seg = HEAD_SEG if head_seg is None else head_seg
+         det = net.model[-1]
+         self.nl = int(det.nl)
+@@ -796,7 +827,7 @@
+             a, b = t[:, :self.c_a], t[:, self.c_a:]      # the host slices the returned tensor
+         else:
+             sk, (a, b, qkv) = ya[:self.n_skip_a], ya[self.n_skip_a:]
+-        o, v = attention_core(qkv, ebits=self.attn_ebits, **self.acfg[0])
++        o, v = attention_core(qkv, ebits=self.attn_ebits, fix=self.attn_fix[0] if self.attn_fix else None, **self.acfg[0])
+         in_b = (o, v, a, b) + tuple(sk)
+         yb = G["SegB"](*in_b)
+         if self.use_taps:
+@@ -804,7 +835,7 @@
+             c0, c1 = t2[:, :self.c_b], t2[:, self.c_b:]
+         else:
+             hs, (c0, c1, bott, qkv2) = yb[:self.n_front_b], yb[self.n_front_b:]
+-        o2, v2 = attention_core(qkv2, ebits=self.attn_ebits, **self.acfg[1])
++        o2, v2 = attention_core(qkv2, ebits=self.attn_ebits, fix=self.attn_fix[1] if self.attn_fix else None, **self.acfg[1])
+         in_c = (o2, v2, bott, c0, c1)
+         yc = G["SegC"](*in_c)
+         if self.head_seg == "merged":

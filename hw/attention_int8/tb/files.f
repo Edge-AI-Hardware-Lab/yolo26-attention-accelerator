@@ -1,0 +1,13 @@
+rtl/y26_attn_top.v
+rtl/y26_axil_regs.v
+rtl/y26_attn_core.v
+rtl/y26_axi_rd.v
+rtl/y26_axi_wr.v
+rtl/y26_fifo.v
+rtl/y26_ram_sdp.v
+rtl/y26_qk_pair.v
+rtl/y26_addtree.v
+rtl/y26_expu.v
+rtl/y26_exp_lut.v
+rtl/y26_macc.v
+rtl/y26_norm.v
