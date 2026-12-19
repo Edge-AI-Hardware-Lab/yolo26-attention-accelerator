@@ -1,0 +1,32 @@
+# Vivado / Vitis work products
+.Xil/
+*.runs/
+*.cache/
+*.hw/
+*.ip_user_files/
+*.sim/
+*.gen/
+*.jou
+*.str
+vivado*.log
+v++*.log
+_x/
+# binaries go to the GitHub Release, not git
+*.bit
+*.bin
+*.xclbin
+*.xsa
+*.xmodel
+*.pt
+*.pth
+*.onnx
+# data and outputs
+coco/
+datasets/
+out/
+sim/
+logs/
+*.json.gz
+__pycache__/
+.DS_Store
+._*
